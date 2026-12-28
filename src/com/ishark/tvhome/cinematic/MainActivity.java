@@ -193,7 +193,7 @@ public class MainActivity extends Activity {
     };
 
     private FrameLayout root; // the page, inside a vertical scroller
-    private int tileW, tileH, gridTop; // app grid geometry, set by buildTiles
+    private int tileW, tileH, tileGap, gridTop; // app grid geometry, set by buildTiles
     private final List<View> tiles = new ArrayList<>();
     private final Map<View, ValueAnimator> lifts = new WeakHashMap<>(); // a running focus fade per tile
     private boolean dirty = true;
@@ -692,11 +692,17 @@ public class MainActivity extends Activity {
         moveHint.setVisibility(View.GONE);
 
         PackageManager pm = getPackageManager();
-        int m = px(MARGIN), g = px(GAP);
-        int w = (getResources().getDisplayMetrics().widthPixels - 2 * m - g * (PER_ROW - 1)) / PER_ROW;
+        int m = px(MARGIN), baseGap = px(GAP);
+        int available = getResources().getDisplayMetrics().widthPixels - 2 * m;
+        int baseWidth = (available - baseGap * (PER_ROW - 1)) / PER_ROW;
+        String size = prefs().getString("cinematic_tile_size", "Standard");
+        float factor = "Compact".equals(size) ? 0.92f : "Large".equals(size) ? 1.04f : 1.0f;
+        int w = Math.round(baseWidth * factor);
+        int g = Math.max(px(8), (available - PER_ROW * w) / (PER_ROW - 1));
         int h = w * 9 / 16;
         tileW = w;
         tileH = h;
+        tileGap = g;
 
         List<String> apps = appList(pm);
         // Apps fill rows of six. With more rows the grid starts higher, so up to two rows of apps and
@@ -1550,7 +1556,7 @@ public class MainActivity extends Activity {
 
     // Where app number i sits in the grid.
     private int gridX(int i) {
-        return px(MARGIN) + (i % PER_ROW) * (tileW + px(GAP));
+        return px(MARGIN) + (i % PER_ROW) * (tileW + tileGap);
     }
 
     private int gridY(int i) {
