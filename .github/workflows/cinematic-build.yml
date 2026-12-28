@@ -1,0 +1,47 @@
+name: TV Detox Cinematic CI
+
+on:
+  push:
+    branches: [cinematic-customization]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install Android SDK packages
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "platforms;android-34" "build-tools;34.0.0" >/dev/null
+
+      - name: Build Cinematic APK
+        run: |
+          PASS="$(openssl rand -hex 24)"
+          keytool -genkeypair -v \
+            -keystore ci-validation.jks \
+            -storepass "$PASS" \
+            -keypass "$PASS" \
+            -alias cinematic \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -dname "CN=TV Detox Cinematic CI Validation"
+          KEYSTORE=ci-validation.jks KEYSTORE_PASS="$PASS" sh build.sh
+
+      - name: Upload CI validation APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: tv-detox-cinematic-ci-validation
+          path: out/tv-detox-cinematic.apk
+          retention-days: 1
