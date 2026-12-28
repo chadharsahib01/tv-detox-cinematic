@@ -296,6 +296,12 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        CinematicHub.permissionResult(this, requestCode, grantResults);
+    }
+
+    @Override
     protected void onDestroy() {
         effectsHandler.removeCallbacksAndMessages(null);
         unregisterReceiver(packagesChanged);
@@ -948,6 +954,9 @@ public class MainActivity extends Activity {
             if (isBox(this)) list.remove("Brightness");
             list.add(1, "Ambient backgrounds: " + (prefs().getBoolean("ambient_rotation", true) ? "On" : "Off"));
             list.add(2, "Screensaver: " + (prefs().getBoolean("screensaver_enabled", true) ? "On" : "Off"));
+            list.add(3, "Control Center");
+            list.add(4, "Media Center");
+            list.add(5, "Personalization");
             final String[] items = list.toArray(new String[0]);
             dropdown(tile(SETTINGS), items, which -> {
                 String choice = items[which];
@@ -962,6 +971,9 @@ public class MainActivity extends Activity {
                     if (enabled) scheduleScreenSaver();
                     else effectsHandler.removeCallbacks(idleScreenSaver);
                 } else if ("Brightness".equals(choice)) openBrightness();
+                else if ("Control Center".equals(choice)) CinematicHub.control(this);
+                else if ("Media Center".equals(choice)) CinematicHub.media(this);
+                else if ("Personalization".equals(choice)) CinematicHub.personalize(this);
                 else openTvSettings();
             });
             return;
