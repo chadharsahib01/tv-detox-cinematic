@@ -163,7 +163,8 @@ public class MainActivity extends Activity {
     private final Handler effectsHandler = new Handler();
     private boolean activityResumed, screenSaverVisible;
     private FrameLayout screenSaver;
-    private TextClock saverClock;
+    private TextView saverMark;
+    private boolean saverConsumingKey;
     private int saverPosition;
     private final Runnable ambientCycle = new Runnable() {
         @Override public void run() {
@@ -179,14 +180,14 @@ public class MainActivity extends Activity {
     private final Runnable idleScreenSaver = this::showScreenSaver;
     private final Runnable saverDrift = new Runnable() {
         @Override public void run() {
-            if (!screenSaverVisible || saverClock == null) return;
+            if (!screenSaverVisible || saverMark == null) return;
             saverPosition = (saverPosition + 1) % 4;
-            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) saverClock.getLayoutParams();
+            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) saverMark.getLayoutParams();
             int[][] offsets = {{-150, -70}, {150, 55}, {-110, 85}, {120, -65}};
             lp.gravity = Gravity.CENTER;
             lp.leftMargin = px(offsets[saverPosition][0]);
             lp.topMargin = px(offsets[saverPosition][1]);
-            saverClock.setLayoutParams(lp);
+            saverMark.setLayoutParams(lp);
             effectsHandler.postDelayed(this, 45000L);
         }
     };
@@ -451,8 +452,13 @@ public class MainActivity extends Activity {
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
-        if (screenSaverVisible) {
-            if (event.getAction() == KeyEvent.ACTION_DOWN) dismissScreenSaver(true);
+        if (screenSaverVisible || saverConsumingKey) {
+            if (event.getAction() == KeyEvent.ACTION_DOWN) {
+                saverConsumingKey = true;
+                if (screenSaverVisible) dismissScreenSaver(true);
+            } else if (event.getAction() == KeyEvent.ACTION_UP) {
+                saverConsumingKey = false;
+            }
             return true;
         }
         return super.dispatchKeyEvent(event);
@@ -555,11 +561,12 @@ public class MainActivity extends Activity {
         markLp.topMargin = px(-95);
         screenSaver.addView(mark, markLp);
 
-        saverClock = clock("h:mm", "H:mm", px(116), 0xF2FFFFFF, semibold);
-        saverClock.setGravity(Gravity.CENTER);
-        saverClock.setLetterSpacing(-0.025f);
-        FrameLayout.LayoutParams clockLp = new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER);
-        screenSaver.addView(saverClock, clockLp);
+        saverMark = text(px(34), 0xE8FFFFFF, semibold);
+        saverMark.setText("TV DETOX");
+        saverMark.setLetterSpacing(0.24f);
+        saverMark.setGravity(Gravity.CENTER);
+        FrameLayout.LayoutParams markCenter = new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER);
+        screenSaver.addView(saverMark, markCenter);
 
         ViewGroup decor = (ViewGroup) getWindow().getDecorView();
         decor.addView(screenSaver, new ViewGroup.LayoutParams(-1, -1));
@@ -573,7 +580,7 @@ public class MainActivity extends Activity {
             if (parent != null) parent.removeView(screenSaver);
         }
         screenSaver = null;
-        saverClock = null;
+        saverMark = null;
         screenSaverVisible = false;
         if (restartTimer) scheduleScreenSaver();
     }
