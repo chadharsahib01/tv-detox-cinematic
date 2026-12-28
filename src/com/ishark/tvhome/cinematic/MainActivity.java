@@ -458,6 +458,7 @@ public class MainActivity extends Activity {
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
+        if (handlePersonalRemoteKey(event)) return true;
         if (screenSaverVisible || saverConsumingKey) {
             if (event.getAction() == KeyEvent.ACTION_DOWN) {
                 saverConsumingKey = true;
@@ -468,6 +469,23 @@ public class MainActivity extends Activity {
             return true;
         }
         return super.dispatchKeyEvent(event);
+    }
+
+    // Optional launcher-only remote shortcuts. F1-F3 are deliberately used instead of HOME,
+    // POWER, volume or media keys, which remain under Android's control.
+    private boolean handlePersonalRemoteKey(KeyEvent event) {
+        String action = prefs().getString("cinematic_remote_action", "No action");
+        int code = event.getKeyCode();
+        boolean mapped = (code == KeyEvent.KEYCODE_F1 && "F1 Settings".equals(action))
+                || (code == KeyEvent.KEYCODE_F2 && "F2 Control Center".equals(action))
+                || (code == KeyEvent.KEYCODE_F3 && "F3 Media Center".equals(action));
+        if (!mapped) return false;
+        if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) {
+            if (code == KeyEvent.KEYCODE_F1) open(SETTINGS);
+            else if (code == KeyEvent.KEYCODE_F2) CinematicHub.control(this);
+            else if (code == KeyEvent.KEYCODE_F3) CinematicHub.media(this);
+        }
+        return true;
     }
 
     @Override
@@ -795,7 +813,9 @@ public class MainActivity extends Activity {
         final boolean glass = banner == null;
         card.setOnFocusChangeListener((v, has) -> {
             if (has) focusedKey = key;
-            lift(v, bg, has, glass ? 0x13FFFFFF : 0xFF1E1A1C, glass ? 0x38FFFFFF : 0xFF1E1A1C,
+            int accent = accentColor();
+            lift(v, bg, has, glass ? 0x13FFFFFF : 0xFF1E1A1C,
+                    glass ? blend(0x38FFFFFF, accent, 0.42f) : 0xFF1E1A1C,
                     px(RADIUS), px(RADIUS + RADIUS_UP));
             if (caption != null) {
                 caption.animate().cancel();
@@ -1731,11 +1751,24 @@ public class MainActivity extends Activity {
         return c;
     }
 
+    private int accentColor() {
+        String value = prefs().getString("cinematic_accent", "Cyan");
+        if ("Blue".equals(value)) return 0xFF5795FF;
+        if ("Violet".equals(value)) return 0xFFB18CFF;
+        if ("Amber".equals(value)) return 0xFFFFB45E;
+        return 0xFF53D8E8;
+    }
+
     private TextView text(int px, int color, Typeface tf) {
         TextView t = new TextView(this);
         t.setTextSize(TypedValue.COMPLEX_UNIT_PX, px);
         t.setTextColor(color);
-        if (tf != null) t.setTypeface(tf);
+        String style = prefs().getString("cinematic_type", "System");
+        Typeface chosen = tf;
+        if ("Serif".equals(style)) chosen = Typeface.create("serif", Typeface.NORMAL);
+        else if ("Monospace".equals(style)) chosen = Typeface.create("monospace", Typeface.NORMAL);
+        else if ("System".equals(style) && tf != null) chosen = tf;
+        if (chosen != null) t.setTypeface(chosen);
         return t;
     }
 
