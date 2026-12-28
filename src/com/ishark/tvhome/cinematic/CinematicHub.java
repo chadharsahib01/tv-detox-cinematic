@@ -153,8 +153,74 @@ final class CinematicHub {
                     p.edit().putString("cinematic_last_media", item.title).putString("cinematic_last_uri", item.uri.toString()).apply();
                     play(a, item.uri, item.title);
                 }
-            }).setNegativeButton("Close", null).show();
+            }).setNeutralButton("Media sessions", (d, w) -> showMediaSessions(a))
+            .setNegativeButton("Close", null).show();
         if (items.isEmpty()) Toast.makeText(a, "No local videos found. Grant media access or add videos to device storage.", Toast.LENGTH_LONG).show();
+    }
+
+    private static void showMediaSessions(Activity a) {
+        String enabled = android.provider.Settings.Secure.getString(
+                a.getContentResolver(), "enabled_notification_listeners");
+        String own = a.getPackageName();
+        if (enabled == null || !enabled.contains(own)) {
+            new AlertDialog.Builder(a).setTitle("MEDIA ACCESS")
+                    .setMessage("Enable notification access for TV Detox Cinematic to read active media sessions. This allows supported player apps to expose playback details and controls.")
+                    .setPositiveButton("Open access settings", (d, w) -> launch(a, Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                    .setNegativeButton("Cancel", null).show();
+            return;
+        }
+        try {
+            android.media.session.MediaSessionManager manager =
+                    (android.media.session.MediaSessionManager) a.getSystemService(Context.MEDIA_SESSION_SERVICE);
+            List<android.media.session.MediaController> sessions = manager == null ? null
+                    : manager.getActiveSessions(new android.content.ComponentName(a, CinematicMediaListener.class));
+            if (sessions == null || sessions.isEmpty()) {
+                new AlertDialog.Builder(a).setTitle("MEDIA SESSIONS")
+                        .setMessage("No active media sessions. Start playback in a supported app, then return here.")
+                        .setPositiveButton("OK", null).show();
+                return;
+            }
+            List<android.media.session.MediaController> active = new ArrayList<>(sessions);
+            String[] labels = new String[active.size()];
+            for (int i = 0; i < active.size(); i++) {
+                android.media.session.MediaController controller = active.get(i);
+                android.media.MediaMetadata metadata = controller.getMetadata();
+                CharSequence title = metadata == null ? null : metadata.getText(android.media.MediaMetadata.METADATA_KEY_TITLE);
+                CharSequence artist = metadata == null ? null : metadata.getText(android.media.MediaMetadata.METADATA_KEY_ARTIST);
+                labels[i] = (title == null ? controller.getPackageName() : title.toString())
+                        + (artist == null ? "" : "  ·  " + artist);
+            }
+            new AlertDialog.Builder(a).setTitle("ACTIVE MEDIA")
+                    .setItems(labels, (d, which) -> showSessionControls(a, active.get(which)))
+                    .setNegativeButton("Close", null).show();
+        } catch (SecurityException e) {
+            new AlertDialog.Builder(a).setTitle("MEDIA ACCESS")
+                    .setMessage("Android has not granted media-session access yet. Enable TV Detox Cinematic in Notification Access settings.")
+                    .setPositiveButton("Open settings", (d, w) -> launch(a, Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                    .setNegativeButton("Close", null).show();
+        } catch (Exception e) {
+            Toast.makeText(a, "Unable to read active media sessions.", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private static void showSessionControls(Activity a, android.media.session.MediaController controller) {
+        android.media.session.PlaybackState state = controller.getPlaybackState();
+        String status = state == null ? "Playback state unavailable"
+                : state.getState() == android.media.session.PlaybackState.STATE_PLAYING ? "Playing"
+                : state.getState() == android.media.session.PlaybackState.STATE_PAUSED ? "Paused" : "Player ready";
+        String[] actions = {"Play", "Pause", "Previous", "Next"};
+        new AlertDialog.Builder(a).setTitle(controller.getPackageName())
+                .setMessage(status).setItems(actions, (d, which) -> {
+                    android.media.session.MediaController.TransportControls controls = controller.getTransportControls();
+                    try {
+                        if (which == 0) controls.play();
+                        else if (which == 1) controls.pause();
+                        else if (which == 2) controls.skipToPrevious();
+                        else controls.skipToNext();
+                    } catch (Exception e) {
+                        Toast.makeText(a, "This player does not support that control.", Toast.LENGTH_SHORT).show();
+                    }
+                }).setNegativeButton("Close", null).show();
     }
 
     private static void play(Activity a, Uri uri, String title) {
