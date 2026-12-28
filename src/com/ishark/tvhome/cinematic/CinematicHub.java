@@ -175,7 +175,7 @@ final class CinematicHub {
             else if (w == 1) choose(a, "Accent color", COLORS, "cinematic_accent");
             else if (w == 2) choose(a, "Tile size", new String[]{"Compact", "Standard", "Large"}, "cinematic_tile_size");
             else if (w == 3) choose(a, "Typography", new String[]{"System", "Serif", "Monospace"}, "cinematic_type");
-            else if (w == 4) choose(a, "Remote shortcut", new String[]{"Settings", "Control Center", "Media Center", "No action"}, "cinematic_remote_action");
+            else if (w == 4) choose(a, "Remote shortcut", new String[]{"No action", "F1 Settings", "F2 Control Center", "F3 Media Center"}, "cinematic_remote_action");
             else if (w == 5) export(a);
             else restore(a);
         }).setNegativeButton("Close", null).show();
@@ -185,9 +185,21 @@ final class CinematicHub {
         SharedPreferences p = a.getSharedPreferences(PREFS, 0);
         String current = p.getString(key, values[0]);
         new AlertDialog.Builder(a).setTitle(title).setSingleChoiceItems(values, index(values, current), (d, which) -> {
-            p.edit().putString(key, values[which]).apply();
+            SharedPreferences.Editor edit = p.edit().putString(key, values[which]);
+            if ("cinematic_theme".equals(key)) {
+                String theme = values[which];
+                String wallpaper = "Dusk";
+                if ("Midnight".equals(theme)) wallpaper = "Midnight";
+                else if ("Ocean".equals(theme)) wallpaper = "Ocean";
+                else if ("Forest".equals(theme)) wallpaper = "Forest";
+                else if ("Ember".equals(theme)) wallpaper = "Ember";
+                edit.putString("wallpaper", wallpaper);
+            }
+            edit.apply();
             d.dismiss();
-            Toast.makeText(a, title + " saved. Reopen the launcher to apply layout changes.", Toast.LENGTH_SHORT).show();
+            Toast.makeText(a, title + " saved.", Toast.LENGTH_SHORT).show();
+            if ("cinematic_theme".equals(key) || "cinematic_accent".equals(key)
+                    || "cinematic_tile_size".equals(key) || "cinematic_type".equals(key)) a.recreate();
         }).setNegativeButton("Cancel", null).show();
     }
 
