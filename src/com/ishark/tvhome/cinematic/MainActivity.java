@@ -33,6 +33,7 @@ import android.net.NetworkRequest;
 import android.net.Uri;
 import android.net.wifi.WifiManager;
 import android.os.Bundle;
+import android.os.Handler;
 import android.provider.Settings;
 import android.text.InputFilter;
 import android.text.InputType;
@@ -127,6 +128,8 @@ public class MainActivity extends Activity {
 
     // The Settings tile opens a small menu: the home screen's own settings, then the TV's.
     private static final String[] SETTINGS_ITEMS = {"Wallpaper", "Brightness", "TV settings"};
+    private static final long AMBIENT_INTERVAL_MS = 8 * 60 * 1000L;
+    private static final long SCREENSAVER_IDLE_MS = 5 * 60 * 1000L;
     // Android TV 11 and later (Google TV too) has no Display page, but its "Display & Sound" page holds Picture.
     private static final String[] TV_DISPLAY_SOUND = {"com.android.tv.settings",
             "com.android.tv.settings.device.displaysound.DisplaySoundActivity"};
@@ -155,6 +158,38 @@ public class MainActivity extends Activity {
     private float scale = 1f;
 
     private static Typeface regular, semibold;
+
+    // Lightweight ambient effects. Backgrounds remain pre-rendered static gradients.
+    private final Handler effectsHandler = new Handler();
+    private boolean activityResumed, screenSaverVisible;
+    private FrameLayout screenSaver;
+    private TextClock saverClock;
+    private int saverPosition;
+    private final Runnable ambientCycle = new Runnable() {
+        @Override public void run() {
+            if (!activityResumed) return;
+            if (prefs().getBoolean("ambient_rotation", true) && !screenSaverVisible) {
+                int next = (wallpaper() + 1) % WALLPAPERS.length;
+                prefs().edit().putString("wallpaper", WALLPAPER_NAMES[next]).apply();
+                showWallpaper(next);
+            }
+            effectsHandler.postDelayed(this, AMBIENT_INTERVAL_MS);
+        }
+    };
+    private final Runnable idleScreenSaver = this::showScreenSaver;
+    private final Runnable saverDrift = new Runnable() {
+        @Override public void run() {
+            if (!screenSaverVisible || saverClock == null) return;
+            saverPosition = (saverPosition + 1) % 4;
+            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) saverClock.getLayoutParams();
+            int[][] offsets = {{-150, -70}, {150, 55}, {-110, 85}, {120, -65}};
+            lp.gravity = Gravity.CENTER;
+            lp.leftMargin = px(offsets[saverPosition][0]);
+            lp.topMargin = px(offsets[saverPosition][1]);
+            saverClock.setLayoutParams(lp);
+            effectsHandler.postDelayed(this, 45000L);
+        }
+    };
 
     private FrameLayout root; // the page, inside a vertical scroller
     private int tileW, tileH, gridTop; // app grid geometry, set by buildTiles
@@ -211,6 +246,11 @@ public class MainActivity extends Activity {
         root.setClipChildren(false);
         scroller.addView(root, new FrameLayout.LayoutParams(-1, -2));
 
+        TextView brand = text(px(18), 0x88FFFFFF, semibold);
+        brand.setText("TV DETOX  /  CINEMATIC");
+        brand.setLetterSpacing(0.18f);
+        root.addView(brand, at(px(MARGIN), px(42), -2, -2));
+
         LinearLayout clock = new LinearLayout(this);
         clock.setOrientation(LinearLayout.VERTICAL);
         shownLocale = java.util.Locale.getDefault();
@@ -237,6 +277,7 @@ public class MainActivity extends Activity {
         root.addView(moveHint, at(px(MARGIN), px(ROW1_TOP - 64), -2, -2));
 
         setContentView(scroller);
+        showStartupSplash();
 
         IntentFilter f = new IntentFilter();
         f.addAction(Intent.ACTION_PACKAGE_ADDED);
@@ -255,6 +296,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        effectsHandler.removeCallbacksAndMessages(null);
         unregisterReceiver(packagesChanged);
         ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
         if (cm != null) try { cm.unregisterNetworkCallback(networkChanged); } catch (Exception ignored) {}
@@ -346,6 +388,9 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        activityResumed = true;
+        startAmbientCycle();
+        scheduleScreenSaver();
         // Rebuild only when apps were installed, removed or updated.
         if (dirty) {
             dirty = false;
@@ -365,6 +410,11 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         super.onPause();
+        activityResumed = false;
+        effectsHandler.removeCallbacks(ambientCycle);
+        effectsHandler.removeCallbacks(idleScreenSaver);
+        effectsHandler.removeCallbacks(saverDrift);
+        if (screenSaverVisible) dismissScreenSaver(false);
         // Left normally (an app or Settings opened), so it didn't crash.
         getWindow().getDecorView().removeCallbacks(homeOk);
         HomeButton.onHomeOk(this);
@@ -391,6 +441,21 @@ public class MainActivity extends Activity {
     public void onConfigurationChanged(android.content.res.Configuration c) {
         super.onConfigurationChanged(c);
         if (!java.util.Locale.getDefault().equals(shownLocale)) recreate();
+    }
+
+    @Override
+    public void onUserInteraction() {
+        super.onUserInteraction();
+        if (!screenSaverVisible) scheduleScreenSaver();
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        if (screenSaverVisible) {
+            if (event.getAction() == KeyEvent.ACTION_DOWN) dismissScreenSaver(true);
+            return true;
+        }
+        return super.dispatchKeyEvent(event);
     }
 
     @Override
@@ -457,6 +522,91 @@ public class MainActivity extends Activity {
 
     private void showWallpaper(int i) {
         getWindow().setBackgroundDrawable(background(WALLPAPERS[i]));
+    }
+
+    private void startAmbientCycle() {
+        effectsHandler.removeCallbacks(ambientCycle);
+        if (prefs().getBoolean("ambient_rotation", true))
+            effectsHandler.postDelayed(ambientCycle, AMBIENT_INTERVAL_MS);
+    }
+
+    private void scheduleScreenSaver() {
+        effectsHandler.removeCallbacks(idleScreenSaver);
+        if (activityResumed && prefs().getBoolean("screensaver_enabled", true) && !screenSaverVisible)
+            effectsHandler.postDelayed(idleScreenSaver, SCREENSAVER_IDLE_MS);
+    }
+
+    private void showScreenSaver() {
+        if (!activityResumed || screenSaverVisible || !prefs().getBoolean("screensaver_enabled", true)) return;
+        screenSaverVisible = true;
+        saverPosition = 0;
+        screenSaver = new FrameLayout(this);
+        GradientDrawable shade = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[] {0xF908101B, 0xFC030508, 0xFF000000});
+        screenSaver.setBackground(shade);
+        screenSaver.setFocusable(true);
+        screenSaver.setClickable(true);
+        screenSaver.setOnClickListener(v -> dismissScreenSaver(true));
+
+        TextView mark = text(px(18), 0x77FFFFFF, semibold);
+        mark.setText("TV DETOX  /  CINEMATIC");
+        mark.setLetterSpacing(0.2f);
+        FrameLayout.LayoutParams markLp = new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER);
+        markLp.topMargin = px(-95);
+        screenSaver.addView(mark, markLp);
+
+        saverClock = clock("h:mm", "H:mm", px(116), 0xF2FFFFFF, semibold);
+        saverClock.setGravity(Gravity.CENTER);
+        saverClock.setLetterSpacing(-0.025f);
+        FrameLayout.LayoutParams clockLp = new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER);
+        screenSaver.addView(saverClock, clockLp);
+
+        ViewGroup decor = (ViewGroup) getWindow().getDecorView();
+        decor.addView(screenSaver, new ViewGroup.LayoutParams(-1, -1));
+        effectsHandler.postDelayed(saverDrift, 45000L);
+    }
+
+    private void dismissScreenSaver(boolean restartTimer) {
+        effectsHandler.removeCallbacks(saverDrift);
+        if (screenSaver != null) {
+            ViewGroup parent = (ViewGroup) screenSaver.getParent();
+            if (parent != null) parent.removeView(screenSaver);
+        }
+        screenSaver = null;
+        saverClock = null;
+        screenSaverVisible = false;
+        if (restartTimer) scheduleScreenSaver();
+    }
+
+    private void showStartupSplash() {
+        FrameLayout splash = new FrameLayout(this);
+        GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                new int[] {0xFF101A2A, 0xFF080B13, 0xFF030508});
+        splash.setBackground(bg);
+        splash.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+
+        LinearLayout lockup = new LinearLayout(this);
+        lockup.setOrientation(LinearLayout.VERTICAL);
+        lockup.setGravity(Gravity.CENTER);
+        TextView title = text(px(52), Color.WHITE, semibold);
+        title.setText("TV DETOX");
+        title.setLetterSpacing(0.12f);
+        TextView subtitle = text(px(19), 0xAFFFFFFF, regular);
+        subtitle.setText("C I N E M A T I C");
+        LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(-2, -2);
+        subLp.topMargin = px(12);
+        lockup.addView(title);
+        lockup.addView(subtitle, subLp);
+        splash.addView(lockup, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+
+        ViewGroup decor = (ViewGroup) getWindow().getDecorView();
+        decor.addView(splash, new ViewGroup.LayoutParams(-1, -1));
+        splash.setAlpha(1f);
+        splash.postDelayed(() -> splash.animate().alpha(0f).setDuration(650L)
+                .withEndAction(() -> {
+                    ViewGroup parent = (ViewGroup) splash.getParent();
+                    if (parent != null) parent.removeView(splash);
+                }).start(), 300L);
     }
 
     // The wallpapers, each with a small dot of its colours. Moving through the list shows each one
@@ -748,7 +898,8 @@ public class MainActivity extends Activity {
         FrameLayout card = new FrameLayout(this);
         final GradientDrawable bg = new GradientDrawable();
         bg.setShape(GradientDrawable.OVAL);
-        bg.setColor(Color.TRANSPARENT);
+        bg.setColor(0x14FFFFFF);
+        bg.setStroke(Math.max(1, px(1)), 0x22FFFFFF);
         card.setBackground(bg);
         ImageView iv = new ImageView(this);
         iv.setImageDrawable(icon);
@@ -758,13 +909,22 @@ public class MainActivity extends Activity {
         card.setContentDescription(label);
         card.setOnFocusChangeListener((v, has) -> {
             if (has) focusedKey = key;
-            lift(v, bg, has, Color.TRANSPARENT, 0x38FFFFFF, 0, 0);
+            lift(v, bg, has, 0x14FFFFFF, 0x48FFFFFF, 0, 0);
         });
         card.setOnClickListener(v -> open(key));
         FrameLayout wrap = new FrameLayout(this);
         wrap.setClipChildren(false);
         wrap.addView(card, new FrameLayout.LayoutParams(b, b));
-        root.addView(wrap, at(x, px(ICON_TOP), b, b));
+        int wrapHeight = b;
+        if (key.startsWith(QUICK)) {
+            TextView caption = text(px(16), 0xBFFFFFFF, regular);
+            caption.setText(label);
+            caption.setGravity(Gravity.CENTER);
+            caption.setSingleLine(true);
+            wrap.addView(caption, at(0, b + px(2), b, -2));
+            wrapHeight += px(26);
+        }
+        root.addView(wrap, at(x, px(ICON_TOP), b, wrapHeight));
         tiles.add(card);
         return iv;
     }
@@ -779,10 +939,22 @@ public class MainActivity extends Activity {
             // Shield, Brightness also fell back to a Display & Sound page that's listed but missing there.
             List<String> list = new ArrayList<>(Arrays.asList(SETTINGS_ITEMS));
             if (isBox(this)) list.remove("Brightness");
+            list.add(1, "Ambient backgrounds: " + (prefs().getBoolean("ambient_rotation", true) ? "On" : "Off"));
+            list.add(2, "Screensaver: " + (prefs().getBoolean("screensaver_enabled", true) ? "On" : "Off"));
             final String[] items = list.toArray(new String[0]);
             dropdown(tile(SETTINGS), items, which -> {
-                if ("Wallpaper".equals(items[which])) showWallpapers();
-                else if ("Brightness".equals(items[which])) openBrightness();
+                String choice = items[which];
+                if ("Wallpaper".equals(choice)) showWallpapers();
+                else if (choice.startsWith("Ambient backgrounds:")) {
+                    boolean enabled = !prefs().getBoolean("ambient_rotation", true);
+                    prefs().edit().putBoolean("ambient_rotation", enabled).apply();
+                    startAmbientCycle();
+                } else if (choice.startsWith("Screensaver:")) {
+                    boolean enabled = !prefs().getBoolean("screensaver_enabled", true);
+                    prefs().edit().putBoolean("screensaver_enabled", enabled).apply();
+                    if (enabled) scheduleScreenSaver();
+                    else effectsHandler.removeCallbacks(idleScreenSaver);
+                } else if ("Brightness".equals(choice)) openBrightness();
                 else openTvSettings();
             });
             return;
