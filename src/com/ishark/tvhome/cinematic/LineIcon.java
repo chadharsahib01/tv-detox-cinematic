@@ -1,4 +1,4 @@
-package com.ansub.tvhome;
+package com.ishark.tvhome.cinematic;
 
 import android.graphics.Canvas;
 import android.graphics.ColorFilter;

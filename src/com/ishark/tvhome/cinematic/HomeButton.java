@@ -1,4 +1,4 @@
-package com.ansub.tvhome;
+package com.ishark.tvhome.cinematic;
 
 import android.accessibilityservice.AccessibilityService;
 import android.content.ComponentName;

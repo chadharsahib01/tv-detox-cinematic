@@ -1,4 +1,4 @@
-package com.ansub.tvhome;
+package com.ishark.tvhome.cinematic;
 
 import java.util.HashMap;
 import java.util.Locale;
