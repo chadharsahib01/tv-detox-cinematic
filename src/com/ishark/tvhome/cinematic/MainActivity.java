@@ -458,7 +458,6 @@ public class MainActivity extends Activity {
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
-        if (handlePersonalRemoteKey(event)) return true;
         if (screenSaverVisible || saverConsumingKey) {
             if (event.getAction() == KeyEvent.ACTION_DOWN) {
                 saverConsumingKey = true;
@@ -468,6 +467,7 @@ public class MainActivity extends Activity {
             }
             return true;
         }
+        if (handlePersonalRemoteKey(event)) return true;
         return super.dispatchKeyEvent(event);
     }
 
