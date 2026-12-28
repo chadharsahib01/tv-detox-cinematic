@@ -47,7 +47,25 @@ final class CinematicHub {
         String bt = "Unavailable";
         try {
             BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
-            bt = adapter == null ? "Not supported" : adapter.isEnabled() ? "Bluetooth is ON" : "Bluetooth is OFF";
+            if (adapter == null) bt = "Not supported";
+            else if (!adapter.isEnabled()) bt = "Bluetooth is OFF";
+            else {
+                bt = "Bluetooth is ON";
+                java.util.Set<android.bluetooth.BluetoothDevice> paired = adapter.getBondedDevices();
+                if (paired != null && !paired.isEmpty()) {
+                    StringBuilder names = new StringBuilder("\\nPaired devices: ");
+                    int count = 0;
+                    for (android.bluetooth.BluetoothDevice device : paired) {
+                        if (count++ == 4) { names.append(" + more"); break; }
+                        if (count > 1) names.append(", ");
+                        String name = device.getName();
+                        names.append(name == null || name.trim().isEmpty() ? "Unnamed device" : name);
+                    }
+                    bt += names.toString();
+                } else bt += "\\nNo paired devices";
+            }
+        } catch (SecurityException ignored) {
+            bt = "Bluetooth is ON, device names unavailable";
         } catch (Exception ignored) {}
         AudioManager audio = (AudioManager) a.getSystemService(Context.AUDIO_SERVICE);
         int current = audio == null ? 0 : audio.getStreamVolume(AudioManager.STREAM_MUSIC);
