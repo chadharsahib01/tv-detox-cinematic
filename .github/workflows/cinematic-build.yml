@@ -1,4 +1,4 @@
-name: TV Detox Cinematic CI
+﻿name: TV Detox Cinematic Release
 
 on:
   push:
@@ -25,23 +25,27 @@ jobs:
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
             "platforms;android-34" "build-tools;34.0.0" >/dev/null
 
-      - name: Build Cinematic APK
+      - name: Prepare permanent signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.RELEASE_KEYSTORE }}
         run: |
-          PASS="$(openssl rand -hex 24)"
-          keytool -genkeypair -v \
-            -keystore ci-validation.jks \
-            -storepass "$PASS" \
-            -keypass "$PASS" \
-            -alias cinematic \
-            -keyalg RSA \
-            -keysize 2048 \
-            -validity 10000 \
-            -dname "CN=TV Detox Cinematic CI Validation"
-          KEYSTORE=ci-validation.jks KEYSTORE_PASS="$PASS" sh build.sh
+          set -euo pipefail
+          test -n "$KEYSTORE_B64"
+          printf '%s' "$KEYSTORE_B64" | base64 -d > cinematic-signing.jks
+          test -s cinematic-signing.jks
 
-      - name: Upload CI validation APK
+      - name: Build signed Cinematic APK
+        env:
+          KEYSTORE_PASS: ${{ secrets.RELEASE_KEYSTORE_PASS }}
+        run: |
+          set -euo pipefail
+          test -n "$KEYSTORE_PASS"
+          KEYSTORE=cinematic-signing.jks sh build.sh
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose --print-certs out/tv-detox-cinematic.apk
+
+      - name: Upload signed APK
         uses: actions/upload-artifact@v4
         with:
-          name: tv-detox-cinematic-ci-validation
+          name: tv-detox-cinematic-release
           path: out/tv-detox-cinematic.apk
-          retention-days: 1
+          retention-days: 7

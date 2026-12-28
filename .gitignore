@@ -5,3 +5,8 @@ key.jks
 .idea
 
 cinematic-signing.jks
+
+# Private signing files
+cinematic-signing-password.txt
+cinematic-signing-bundle.zip
+keystore-base64.txt
